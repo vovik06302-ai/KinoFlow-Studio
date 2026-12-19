@@ -5,17 +5,30 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { REQUIRED_MODELS } from './electron/modelCatalog.js';
 import { ModelDownloadManager, scanModelsDirectory } from './electron/modelDownloader.js';
 import {
   buildEnhancePromptMessages,
   enhancePromptWithRetry,
   formatGeminiEnhanceError,
-  type EnhancePromptBody,
 } from './serverPromptHelper.ts';
+import {
+  createIpRateLimiter,
+  parseAllowedComfyRoots,
+  validateComfyDir,
+  validateEnhancePromptBody,
+  validateModelIds,
+} from './serverSecurity.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const modelDownloadManager = new ModelDownloadManager();
+const knownModelIds = new Set(REQUIRED_MODELS.map((model) => model.id));
+const allowedComfyRoots = parseAllowedComfyRoots(process.env.ALLOWED_COMFY_ROOTS);
+const enhanceRateLimiter = createIpRateLimiter({
+  maxRequests: 20,
+  windowMs: 60_000,
+});
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -37,18 +50,36 @@ function createGeminiClient(): GoogleGenAI {
 
 async function startServer(): Promise<void> {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      status: 'ok',
+      hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    });
+  });
+
   app.post('/api/enhance-prompt', async (req: Request, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const rateCheck = enhanceRateLimiter.check(clientIp);
+    if (!rateCheck.allowed) {
+      res.setHeader('Retry-After', String(rateCheck.retryAfterSec));
+      res.status(429).json({
+        error: `Слишком много запросов. Повторите попытку через ${rateCheck.retryAfterSec} сек.`,
+      });
+      return;
+    }
+
+    const validation = validateEnhancePromptBody(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
     try {
-      const body = (req.body ?? {}) as EnhancePromptBody;
-      const rawPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
-
-      if (!rawPrompt) {
-        res.status(400).json({ error: 'Введите описание сцены перед улучшением промпта.' });
-        return;
-      }
-
+      const body = validation.value;
       const ai = createGeminiClient();
       const messages = buildEnhancePromptMessages(body);
       const enhanced = await enhancePromptWithRetry(
@@ -83,9 +114,13 @@ async function startServer(): Promise<void> {
 
   // Model Auto-Downloader API (Node.js direct streaming + HTTP Range resume, mirrored in Electron IPC)
   app.post('/api/models/scan', async (req: Request, res: Response) => {
+    const dirCheck = validateComfyDir(req.body?.comfyDir, { allowedRoots: allowedComfyRoots });
+    if (!dirCheck.ok) {
+      res.status(400).json({ error: dirCheck.error });
+      return;
+    }
     try {
-      const comfyDir = typeof req.body?.comfyDir === 'string' ? req.body.comfyDir : '';
-      const result = await scanModelsDirectory(comfyDir);
+      const result = await scanModelsDirectory(dirCheck.value);
       res.json(result);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Ошибка сканирования папки ComfyUI.';
@@ -94,12 +129,18 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/models/download', async (req: Request, res: Response) => {
+    const dirCheck = validateComfyDir(req.body?.comfyDir, { allowedRoots: allowedComfyRoots });
+    if (!dirCheck.ok) {
+      res.status(400).json({ error: dirCheck.error });
+      return;
+    }
+    const idsCheck = validateModelIds(req.body?.modelIds, knownModelIds);
+    if (!idsCheck.ok) {
+      res.status(400).json({ error: idsCheck.error });
+      return;
+    }
     try {
-      const comfyDir = typeof req.body?.comfyDir === 'string' ? req.body.comfyDir : '';
-      const modelIds = Array.isArray(req.body?.modelIds)
-        ? req.body.modelIds.filter((id: unknown): id is string => typeof id === 'string')
-        : undefined;
-      const result = await modelDownloadManager.startQueue(comfyDir, modelIds);
+      const result = await modelDownloadManager.startQueue(dirCheck.value, idsCheck.value);
       res.json(result);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Не удалось запустить загрузку.';
@@ -109,6 +150,10 @@ async function startServer(): Promise<void> {
 
   app.post('/api/models/cancel', (req: Request, res: Response) => {
     const modelId = typeof req.body?.modelId === 'string' ? req.body.modelId : undefined;
+    if (modelId && !knownModelIds.has(modelId)) {
+      res.status(400).json({ error: 'Неизвестный идентификатор модели.' });
+      return;
+    }
     res.json(modelDownloadManager.cancel(modelId));
   });
 

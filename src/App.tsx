@@ -64,8 +64,8 @@ import {
   loadHistory,
   loadSavedSettings,
   normalizeComfyInstancesSettings,
-  saveHistory,
-  saveSettings,
+  saveHistoryWithResult,
+  saveSettingsWithResult,
   startHistoryAutoSave,
 } from './services/historyStorage';
 import { DEFAULT_COMFY_DIR } from './services/modelManagerService';
@@ -273,6 +273,7 @@ export default function App() {
   );
 
   const [history, setHistory] = useState<GenerationHistoryItem[]>(() => loadHistory());
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [activeVideo, setActiveVideo] = useState<GenerationHistoryItem | null>(() => {
     const initial = loadHistory();
     return initial[0] ?? null;
@@ -327,11 +328,19 @@ export default function App() {
   });
 
   useEffect(() => {
-    saveSettings(settings);
+    const result = saveSettingsWithResult(settings);
+    if (!result.ok && result.error) {
+      setStorageWarning(result.error);
+    }
   }, [settings]);
 
   useEffect(() => {
-    saveHistory(history);
+    const result = saveHistoryWithResult(history);
+    if (!result.ok && result.error) {
+      setStorageWarning(result.error);
+    } else if (result.ok) {
+      setStorageWarning(null);
+    }
   }, [history]);
 
   useEffect(() => {
@@ -1721,6 +1730,21 @@ export default function App() {
 
       {/* Main Content */}
       <main>
+        {storageWarning && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 border-b border-[#78350F] bg-[#1F170A] px-4 py-2 text-xs text-[#FDE68A] sm:px-6"
+          >
+            <span>{storageWarning}</span>
+            <button
+              type="button"
+              onClick={() => setStorageWarning(null)}
+              className="shrink-0 rounded border border-[#92400E] px-2 py-0.5 text-[11px] font-medium text-[#FCD34D] hover:bg-[#451A03]"
+            >
+              Скрыть
+            </button>
+          </div>
+        )}
         {activeTab === 'studio' && (
           <div className="mx-auto max-w-[1440px]">
             {/* Mode Selector Bar at the top of the Studio workspace */}

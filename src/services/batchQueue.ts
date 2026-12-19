@@ -16,7 +16,7 @@ export interface BatchQueueItem {
   resultHistoryId?: string;
 }
 
-const BATCH_QUEUE_STORAGE_KEY = 'kinoflow_studio_batch_queue_v1';
+export const BATCH_QUEUE_STORAGE_KEY = 'kinoflow_studio_batch_queue_v1';
 const MAX_BATCH_ITEMS = 40;
 
 export function createBatchQueueItem(input: {
@@ -96,8 +96,8 @@ export function saveBatchQueue(queue: BatchQueueItem[]): void {
       BATCH_QUEUE_STORAGE_KEY,
       JSON.stringify(queue.slice(0, MAX_BATCH_ITEMS)),
     );
-  } catch {
-    // Ignore storage quota errors
+  } catch (error) {
+    console.warn('KinoFlow Studio: не удалось сохранить очередь генерации:', error);
   }
 }
 
@@ -107,7 +107,7 @@ export const QUEUE_SERVER_CHOICES: Array<{ url: string; label: string }> = [
   { url: 'http://127.0.0.1:8189', label: 'Порт 8189 · видеокарта 1' },
 ];
 
-const QUEUE_SERVERS_STORAGE_KEY = 'kinoflow_studio_queue_servers_v1';
+export const QUEUE_SERVERS_STORAGE_KEY = 'kinoflow_studio_queue_servers_v1';
 
 export function loadQueueServers(): string[] {
   const allowed = new Set(QUEUE_SERVER_CHOICES.map((choice) => choice.url));

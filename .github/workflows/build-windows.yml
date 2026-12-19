@@ -54,7 +54,7 @@ jobs:
             node --check "$f"
           done
           npm run lint
-          npx tsx --test electron/*.test.ts src/services/*.test.ts src/utils/*.test.ts
+          npm test
 
       - name: Read app version from package.json
         id: pkg

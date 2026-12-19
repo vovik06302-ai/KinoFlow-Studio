@@ -57,25 +57,29 @@ python main.py \
 
 ## 2. Требуемые кастомные ноды в ComfyUI
 
-Шаблон `workflow_api.json` рассчитан на следующие популярные расширения ComfyUI:
+Шаблоны `workflow_t2v.json` и `workflow_i2v.json` рассчитаны на следующие расширения ComfyUI:
 
-1. **ComfyUI-GGUF** (`city96/ComfyUI-GGUF`) — загрузка квантованных моделей Wan 2.2 (`Q4_K_M`, `Q5_K_M`) и UMT5-XXL.
+1. **ComfyUI-GGUF** (`city96/ComfyUI-GGUF`) — опциональная загрузка квантованных моделей Wan 2.2 (`Q4_K_M`, `Q5_K_M`) и UMT5-XXL.
 2. **ComfyUI-VideoHelperSuite** (`Kosinkadink/ComfyUI-VideoHelperSuite`) — нода `VHS_VideoCombine` для сохранения итогового `.mp4` (включая вход `audio`).
-3. **ComfyUI-AudioCraft** (`WASasquatch/ComfyUI-AudioCraft`, опционально — для генерации звука) — нода `AudioCraft` (модели `facebook/audiogen-medium` для звуковых эффектов и `facebook/musicgen-medium` для музыки), подключаемая ко входу `audio` ноды `VHS_VideoCombine`.
+3. **ComfyUI-MMAudio** (`kijai/ComfyUI-MMAudio`, опционально — для генерации звука) — ноды `#80` (`MMAudioModelLoader`), `#81` (`MMAudioFeatureUtilsLoader`) и `#82` (`MMAudioSampler`), подключаемые ко входу `audio` ноды `VHS_VideoCombine`.
 4. *(не требуется)* Wan 2.2 не поддерживает IP-Adapter / FaceID, поэтому нод для референсов лиц в графах нет. Идентичность держится за счёт стартового кадра и передачи последнего кадра между сегментами.
 
 ---
 
-## 3. Структура проекта и настройка `workflow_api.json`
+## 3. Структура проекта и настройка `workflow_t2v.json` / `workflow_i2v.json`
 
-- `workflow_api.json` — базовый API-шаблон графа ComfyUI с комментариями в `_meta.comment`, показывающими, в какие узлы подставляются:
-  - **Ноды `1`, `2`**: выбранная видеомодель (High-Noise / Low-Noise для Wan 2.2 MoE или основная модель CogVideoX).
+- `workflow_t2v.json` и `workflow_i2v.json` — API-шаблоны графов ComfyUI с комментариями в `_meta.comment`, показывающими, в какие узлы подставляются:
+  - **Ноды `1`, `2`**: выбранная видеомодель (High-Noise / Low-Noise для Wan 2.2 MoE или облегчённая TI2V-5B).
   - **Ноды `5`, `6`**: положительный и негативный промпты.
   - **Нода `30`**: разрешение (`width`, `height`) и длительность в кадрах (`length`).
   - **Ноды `40`, `41`**: `steps`, `noise_seed` (Seed) и точка переключения MoE-экспертов.
   - **Нода `60`**: экспорт `.mp4` (`VHS_VideoCombine`).
+  - **Ноды `80–82`**: опциональная генерация синхронного звука (`ComfyUI-MMAudio`).
 - `src/services/comfyService.ts` — модульный сервис для взаимодействия с API ComfyUI (`/system_stats`, `/upload/image`, `/prompt`, `/ws`, `/history`, `/view`, `/interrupt`).
-- `server.ts` — серверная часть Express с маршрутом `POST /api/enhance-prompt`, который вызывает Gemini API через переменную окружения `process.env.GEMINI_API_KEY`.
+- `server.ts` — серверная часть Express:
+  - `GET /api/health` — проверка готовности сервера и наличия `GEMINI_API_KEY` (без раскрытия ключа).
+  - `POST /api/enhance-prompt` — улучшение промптов через Gemini API (`GEMINI_API_KEY`) с валидацией входных данных и ограничением частоты запросов.
+  - `POST /api/models/scan`, `POST /api/models/download`, `POST /api/models/cancel`, `GET /api/models/state`, `GET /api/models/events` — проверка и загрузка моделей с валидацией пути (при необходимости ограничьте директории через переменную `ALLOWED_COMFY_ROOTS`).
 
 ---
 

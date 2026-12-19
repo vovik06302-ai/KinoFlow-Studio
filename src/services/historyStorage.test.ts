@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_COMFY_INSTANCES_SETTINGS,
   HISTORY_AUTOSAVE_INTERVAL_MS,
+  isQuotaExceededError,
   loadHistory,
   loadSavedSettings,
   normalizeComfyInstancesSettings,
   sanitizeHistoryItems,
   saveHistory,
+  saveHistoryWithResult,
   saveSettings,
   startHistoryAutoSave,
 } from './historyStorage';
@@ -321,3 +323,24 @@ test('saveSettings never persists audioApiKey to localStorage', () => {
     }
   }
 });
+
+test('saveHistoryWithResult reports QuotaExceededError instead of failing silently', () => {
+  const quotaErr = Object.assign(new Error('Storage full'), { name: 'QuotaExceededError' });
+  assert.equal(isQuotaExceededError(quotaErr), true);
+  assert.equal(isQuotaExceededError(new Error('Other error')), false);
+
+  const failingStorage = {
+    setItem() {
+      throw quotaErr;
+    },
+  };
+
+  const result = saveHistoryWithResult([], failingStorage);
+  assert.equal(result.ok, false);
+  assert.equal(result.quotaExceeded, true);
+  assert.ok(result.error && result.error.includes('Недостаточно места'));
+
+  const okResult = saveHistoryWithResult([], { setItem() {} });
+  assert.deepEqual(okResult, { ok: true });
+});
+

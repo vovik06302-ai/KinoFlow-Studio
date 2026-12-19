@@ -1,7 +1,7 @@
 {
   "name": "kinoflow-studio",
   "private": true,
-  "version": "1.2.79",
+  "version": "1.2.80",
   "description": "KinoFlow Studio desktop and web client for local ComfyUI video generation",
   "type": "module",
   "main": "electron/main.js",
@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist build-renderer server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test electron/*.test.ts src/services/*.test.ts src/utils/*.test.ts"
+    "test": "tsx --test serverSecurity.test.ts electron/*.test.ts src/services/*.test.ts src/utils/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

@@ -5,9 +5,26 @@ import type {
   HistoryCharacterSummary,
 } from '../types/video';
 
-const HISTORY_KEY = 'kinoflow_generation_history_v1';
-const SETTINGS_KEY = 'kinoflow_generation_settings_v1';
+export const HISTORY_KEY = 'kinoflow_generation_history_v1';
+export const SETTINGS_KEY = 'kinoflow_generation_settings_v1';
 const MAX_HISTORY_ITEMS = 24;
+
+export interface StorageWriteResult {
+  ok: boolean;
+  quotaExceeded?: boolean;
+  error?: string;
+}
+
+export function isQuotaExceededError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { name?: string; code?: number };
+  return (
+    err.name === 'QuotaExceededError' ||
+    err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    err.code === 22 ||
+    err.code === 1014
+  );
+}
 
 function sanitizeCharacters(raw: unknown): HistoryCharacterSummary[] {
   if (!Array.isArray(raw)) return [];
@@ -111,11 +128,30 @@ export function loadHistory(): GenerationHistoryItem[] {
 
 export const HISTORY_AUTOSAVE_INTERVAL_MS = 30_000;
 
-export function saveHistory(items: GenerationHistoryItem[]): void {
+export function saveHistoryWithResult(
+  items: GenerationHistoryItem[],
+  storage?: Pick<Storage, 'setItem'>,
+): StorageWriteResult {
   try {
-    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, MAX_HISTORY_ITEMS)));
-  } catch {
-    // Ignore storage quota errors
+    const target = storage ?? window.localStorage;
+    target.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, MAX_HISTORY_ITEMS)));
+    return { ok: true };
+  } catch (error) {
+    const quotaExceeded = isQuotaExceededError(error);
+    return {
+      ok: false,
+      quotaExceeded,
+      error: quotaExceeded
+        ? 'Недостаточно места в локальном хранилище браузера: история генераций не сохранена. Удалите лишние записи.'
+        : 'Не удалось сохранить историю генераций в браузере.',
+    };
+  }
+}
+
+export function saveHistory(items: GenerationHistoryItem[]): void {
+  const result = saveHistoryWithResult(items);
+  if (!result.ok && result.error) {
+    console.warn('KinoFlow Studio:', result.error);
   }
 }
 
@@ -225,12 +261,31 @@ export function loadSavedSettings(): Partial<GenerationSettings> | null {
   }
 }
 
-export function saveSettings(settings: GenerationSettings): void {
+export function saveSettingsWithResult(
+  settings: GenerationSettings,
+  storage?: Pick<Storage, 'setItem'>,
+): StorageWriteResult {
   try {
     // Keep external API keys strictly in memory and never persist them to localStorage.
     const { audioApiKey: _omittedApiKey, ...persistable } = settings;
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(persistable));
-  } catch {
-    // Ignore storage quota errors
+    const target = storage ?? window.localStorage;
+    target.setItem(SETTINGS_KEY, JSON.stringify(persistable));
+    return { ok: true };
+  } catch (error) {
+    const quotaExceeded = isQuotaExceededError(error);
+    return {
+      ok: false,
+      quotaExceeded,
+      error: quotaExceeded
+        ? 'Недостаточно места в локальном хранилище браузера: настройки не сохранены.'
+        : 'Не удалось сохранить настройки в браузере.',
+    };
+  }
+}
+
+export function saveSettings(settings: GenerationSettings): void {
+  const result = saveSettingsWithResult(settings);
+  if (!result.ok && result.error) {
+    console.warn('KinoFlow Studio:', result.error);
   }
 }
